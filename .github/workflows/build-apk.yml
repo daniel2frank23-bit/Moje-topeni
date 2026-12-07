@@ -1,3 +1,4 @@
+
 name: Build Moje topení APK
 
 'on':
@@ -5,6 +6,9 @@ name: Build Moje topení APK
   push:
     branches:
       - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -23,30 +27,32 @@ jobs:
           gradle-version: '8.9'
 
       - name: Unpack project
-        run: unzip -q Moje_Topeni_GitHub_v1_3_oprava_zalohy.zip -d project
+        run: unzip -q Moje_Topeni_v1_3_opravena_trvaly_podpis.zip -d project
 
-      - name: Fix Java compatibility
+      - name: Decode persistent signing key
+        env:
+          KEY_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("project/moje_topeni_android/app/build.gradle.kts")
-          s = p.read_text()
-          block = """    compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
+          if [ -z "$KEY_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "Chybi podpisove GitHub Secrets."
+            exit 1
+          fi
+          echo "$KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-topeni-release.jks"
+          echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-topeni-release.jks" >> "$GITHUB_ENV"
+          echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
-          """
-          if "compileOptions {" not in s:
-              s = s.replace("    defaultConfig {", block + "    defaultConfig {", 1)
-          p.write_text(s)
-          PY
-
-      - name: Build APK
-        run: gradle assembleDebug
+      - name: Build signed release APK
+        run: gradle assembleRelease
         working-directory: project/moje_topeni_android
 
       - uses: actions/upload-artifact@v4
         with:
           name: Moje-topeni-APK
-          path: project/moje_topeni_android/app/build/outputs/apk/debug/app-debug.apk
+          path: project/moje_topeni_android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          
