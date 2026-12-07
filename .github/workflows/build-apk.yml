@@ -23,7 +23,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Unpack project
-        run: unzip -q Moje_Topeni_GitHub.zip -d project
+        run: unzip -q Moje_Topeni_GitHub_v1_1.zip -d project
 
       - name: Fix Java compatibility
         run: |
