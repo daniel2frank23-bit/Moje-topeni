@@ -1,3 +1,4 @@
+
 name: Build Moje domácnost APK
 
 'on':
@@ -14,27 +15,18 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Unpack Moje domácnost 1.5.13
-        run: |
-          test -f Moje_domacnost_v1_5_13_Tuya.zip
-          unzip -q Moje_domacnost_v1_5_13_Tuya.zip -d project
-          test -f project/moje_topeni_android/app/build.gradle.kts
-
-      - name: Prepare persistent signing key
+      - name: Prepare signing key
         env:
           KEY_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
@@ -51,14 +43,13 @@ jobs:
           echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      - name: Build APK
         run: gradle assembleRelease
-        working-directory: project/moje_topeni_android
+        working-directory: moje_topeni_android
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.13
-          path: project/moje_topeni_android/app/build/outputs/apk/release/app-release.apk
+          name: Moje-domacnost-APK-v1.5.14
+          path: moje_topeni_android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           
