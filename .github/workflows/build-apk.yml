@@ -26,16 +26,11 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Find Android project
+      - name: Unpack version 1.5.14
         run: |
-          PROJECT_DIR="$(dirname "$(find . -name settings.gradle.kts -not -path '*/.gradle/*' -print -quit)")"
-          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "Android project not found"
-            exit 1
-          fi
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "APK_PATH=$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
+          unzip -q Moje_domacnost_v1_5_14_Tuya.zip -d project
+          test -f project/moje_topeni_android/settings.gradle.kts
+          test -f project/moje_topeni_android/app/build.gradle.kts
 
       - name: Prepare signing key
         env:
@@ -55,11 +50,13 @@ jobs:
           echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build APK
-        run: gradle -p "$PROJECT_DIR" assembleRelease
+        run: gradle assembleRelease
+        working-directory: project/moje_topeni_android
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Moje-domacnost-APK-v1.5.14
-          path: ${{ env.APK_PATH }}
+          path: project/moje_topeni_android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+          
