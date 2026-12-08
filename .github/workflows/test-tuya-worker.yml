@@ -24,17 +24,9 @@ jobs:
           APP_API_KEY: ${{ secrets.APP_API_KEY }}
           WORKER_URL: https://moje-domacnost-api.daniel2-frank23.workers.dev
         run: |
-          set +e
-          HTTP_CODE=$(curl -sS -o response.json -w "%{http_code}" \\
-            -H "X-App-Key: $APP_API_KEY" \\
-            "$WORKER_URL/devices")
-          CURL_EXIT=$?
           set -e
+          HTTP_CODE=$(curl --silent --show-error --output response.json --write-out "%{http_code}" --header "X-App-Key: $APP_API_KEY" "$WORKER_URL/devices")
           echo "HTTP status: $HTTP_CODE"
-          if [ "$CURL_EXIT" -ne 0 ]; then
-            echo "::error::Nepodarilo se spojit s Cloudflare Workerem."
-            exit "$CURL_EXIT"
-          fi
           cat response.json
           if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
             echo "::error::Worker vratil HTTP $HTTP_CODE."
