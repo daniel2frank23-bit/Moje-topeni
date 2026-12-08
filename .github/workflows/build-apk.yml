@@ -15,48 +15,42 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Unpack version 1.5.14
-        run: |
-          unzip -q Moje_domacnost_v1_5_14_Tuya.zip -d project
-          test -f project/moje_topeni_android/settings.gradle.kts
-          test -f project/moje_topeni_android/app/build.gradle.kts
-
-      - name: Prepare signing key
+      - name: Prepare persistent signing key
         env:
           KEY_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          test -n "$KEY_BASE64"
-          test -n "$STORE_PASSWORD"
-          test -n "$KEY_ALIAS"
-          test -n "$KEY_PASSWORD"
+          test -n "$KEY_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
           echo "$KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-topeni-release.jks"
           echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-topeni-release.jks" >> "$GITHUB_ENV"
           echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build signed release APK
         run: gradle assembleRelease
-        working-directory: project/moje_topeni_android
+        working-directory: moje_topeni_android
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.14
-          path: project/moje_topeni_android/app/build/outputs/apk/release/app-release.apk
+          name: Moje-domacnost-APK-v1.5.15
+          path: moje_topeni_android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           
