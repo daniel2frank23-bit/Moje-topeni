@@ -29,14 +29,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Find Android project
+      - name: Extract Android project
         run: |
-          ANDROID_DIR=$(find . -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)
-          if [ -z "$ANDROID_DIR" ]; then
-            echo "Android project not found!"
-            find . -maxdepth 4 -type f
+          ZIP_FILE="Moje_domacnost_v1_5_15_Tuya_KOMPLET.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ZIP archive not found: $ZIP_FILE"
+            ls -lah
             exit 1
           fi
+
+          mkdir -p "$RUNNER_TEMP/android-project"
+          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/android-project"
+
+          ANDROID_DIR=$(find "$RUNNER_TEMP/android-project" -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)
+
+          if [ -z "$ANDROID_DIR" ]; then
+            echo "Android project not found inside ZIP!"
+            find "$RUNNER_TEMP/android-project" -maxdepth 5 -type f
+            exit 1
+          fi
+
           echo "Android project found: $ANDROID_DIR"
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
