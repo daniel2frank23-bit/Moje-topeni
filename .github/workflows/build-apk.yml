@@ -29,6 +29,17 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Find Android project
+        run: |
+          ANDROID_DIR=$(find . -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)
+          if [ -z "$ANDROID_DIR" ]; then
+            echo "Android project not found!"
+            find . -maxdepth 4 -type f
+            exit 1
+          fi
+          echo "Android project found: $ANDROID_DIR"
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+
       - name: Prepare persistent signing key
         env:
           KEY_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
@@ -44,13 +55,11 @@ jobs:
           echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
-        run: gradle assembleRelease
-        working-directory: moje_topeni_android
+        run: gradle -p "$ANDROID_DIR" assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Moje-domacnost-APK-v1.5.15
-          path: moje_topeni_android/app/build/outputs/apk/release/app-release.apk
+          path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          
