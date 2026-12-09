@@ -23,45 +23,27 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP_FILE="Moje_domacnost_v1_5_26_SolarAssistant.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_27_SolarAssistant.zip"
           EXTRACT_DIR="$RUNNER_TEMP/moje-domacnost"
 
-          echo "Checking ZIP archive..."
-
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: ZIP archive not found: $ZIP_FILE"
-            echo "Files in repository:"
+            echo "ZIP archive not found!"
             ls -lah
             exit 1
           fi
 
           unzip -tq "$ZIP_FILE"
-
           mkdir -p "$EXTRACT_DIR"
           unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
 
-          ANDROID_DIR=""
+          ANDROID_DIR="$EXTRACT_DIR/moje_topeni_android"
 
-          while IFS= read -r -d '' settings; do
-            candidate="$(dirname "$settings")"
+          test -f "$ANDROID_DIR/settings.gradle.kts"
+          test -f "$ANDROID_DIR/app/build.gradle.kts"
+          test -f "$ANDROID_DIR/app/src/main/java/cz/mojetopeni/app/MainActivity.kt"
+          test -f "$ANDROID_DIR/app/src/main/java/cz/mojetopeni/app/SolarScheduleWorker.kt"
 
-            if [ -f "$candidate/app/build.gradle.kts" ] && \
-               [ -f "$candidate/app/src/main/java/cz/mojetopeni/app/MainActivity.kt" ]; then
-              ANDROID_DIR="$candidate"
-              break
-            fi
-          done < <(find "$EXTRACT_DIR" -type f \
-            -name settings.gradle.kts -print0)
-
-          if [ -z "$ANDROID_DIR" ]; then
-            echo "ERROR: Android project not found in ZIP."
-            find "$EXTRACT_DIR" -type f
-            exit 1
-          fi
-
-          echo "Project found: $ANDROID_DIR"
-
-          grep -n 'versionName' "$ANDROID_DIR/app/build.gradle.kts"
+          grep 'versionName' "$ANDROID_DIR/app/build.gradle.kts"
 
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
@@ -93,8 +75,6 @@ jobs:
           echo "$KEY_BASE64" | base64 --decode \
             > "$RUNNER_TEMP/moje-topeni-release.jks"
 
-          test -s "$RUNNER_TEMP/moje-topeni-release.jks"
-
           echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-topeni-release.jks" >> "$GITHUB_ENV"
           echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
@@ -108,7 +88,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.26
+          name: Moje-domacnost-APK-v1.5.27
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           
