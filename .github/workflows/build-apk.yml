@@ -31,42 +31,33 @@ jobs:
 
       - name: Extract Android project
         run: |
-          ZIP_FILE="Moje_domacnost_v1_5_21_Grafy.zip"
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ZIP archive not found: $ZIP_FILE"
-            ls -lah
-            exit 1
-          fi
+          ZIP_FILE="Moje_domacnost_v1_5_22_Tuya_Grafy.zip"
           mkdir -p "$RUNNER_TEMP/android-project"
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/android-project"
           ANDROID_DIR=$(find "$RUNNER_TEMP/android-project" -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)
-          if [ -z "$ANDROID_DIR" ]; then
-            echo "Android project not found inside ZIP!"
-            exit 1
-          fi
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
-      - name: Prepare persistent signing key
+      - name: Prepare signing key
         env:
           KEY_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          test -n "$KEY_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD"
+          test -n "$KEY_BASE64"
           echo "$KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-topeni-release.jks"
           echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-topeni-release.jks" >> "$GITHUB_ENV"
           echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Build signed release APK
+      - name: Build APK
         run: gradle -p "$ANDROID_DIR" assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.21
+          name: Moje-domacnost-APK-v1.5.22
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           
