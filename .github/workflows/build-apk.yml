@@ -31,7 +31,8 @@ jobs:
 
       - name: Extract Android project
         run: |
-          ZIP_FILE="Moje_domacnost_v1_5_24_SolarAssistant.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_25_SolarAssistant.zip"
+
           test -f "$ZIP_FILE" || {
             echo "ZIP archive not found: $ZIP_FILE"
             ls -lah
@@ -78,6 +79,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.24
+          name: Moje-domacnost-APK-v1.5.25
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
