@@ -15,26 +15,25 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Extract Android project
         run: |
-          ZIP_FILE="Moje_domacnost_v1_5_22_Tuya_Grafy.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_23_Oprava_grafu.zip"
+          test -f "$ZIP_FILE"
           mkdir -p "$RUNNER_TEMP/android-project"
           unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/android-project"
           ANDROID_DIR=$(find "$RUNNER_TEMP/android-project" -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)
+          test -n "$ANDROID_DIR"
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
       - name: Prepare signing key
@@ -45,6 +44,9 @@ jobs:
           KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
           test -n "$KEY_BASE64"
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
           echo "$KEY_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-topeni-release.jks"
           echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-topeni-release.jks" >> "$GITHUB_ENV"
           echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
@@ -54,10 +56,9 @@ jobs:
       - name: Build APK
         run: gradle -p "$ANDROID_DIR" assembleRelease
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.22
+          name: Moje-domacnost-APK-v1.5.23
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           
