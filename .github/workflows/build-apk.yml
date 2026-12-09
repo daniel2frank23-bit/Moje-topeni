@@ -23,79 +23,45 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Checking repository..."
-          ls -lah
-
+          ZIP_FILE="Moje_domacnost_v1_5_26_SolarAssistant.zip"
           EXTRACT_DIR="$RUNNER_TEMP/moje-domacnost"
-          mkdir -p "$EXTRACT_DIR"
 
-          ANDROID_DIR=""
+          echo "Checking ZIP archive..."
 
-          # Direct Android project
-          if [ -f "moje_topeni_android/settings.gradle.kts" ]; then
-            ANDROID_DIR="$GITHUB_WORKSPACE/moje_topeni_android"
-
-          elif [ -f "settings.gradle.kts" ] && [ -f "app/build.gradle.kts" ]; then
-            ANDROID_DIR="$GITHUB_WORKSPACE"
-
-          else
-            # Find the version 1.5.25 archive
-            ZIP_FILE=""
-
-            for candidate in \
-              "Moje_domacnost_v1_5_25_FINAL.zip" \
-              "Moje_domacnost_v1_5_25_SolarAssistant_oprava_buildfix.zip" \
-              "Moje_domacnost_v1_5_25_SolarAssistant_oprava.zip" \
-              "Moje_domacnost_v1_5_25_SolarAssistant.zip"
-            do
-              if [ -f "$candidate" ]; then
-                ZIP_FILE="$candidate"
-                break
-              fi
-            done
-
-            if [ -z "$ZIP_FILE" ]; then
-              ZIP_FILE=$(find . -maxdepth 1 -type f \
-                -iname '*1_5_25*.zip' | head -n 1 || true)
-            fi
-
-            if [ -z "$ZIP_FILE" ]; then
-              echo "ERROR: Version 1.5.25 ZIP not found!"
-              exit 1
-            fi
-
-            echo "Using archive: $ZIP_FILE"
-
-            unzip -t "$ZIP_FILE"
-            unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
-
-            # Automatically locate Android project
-            while IFS= read -r -d '' settings; do
-              candidate_dir="$(dirname "$settings")"
-
-              if [ -f "$candidate_dir/app/build.gradle.kts" ] && \
-                 [ -f "$candidate_dir/app/src/main/java/cz/mojetopeni/app/MainActivity.kt" ]; then
-                ANDROID_DIR="$candidate_dir"
-                break
-              fi
-            done < <(find "$EXTRACT_DIR" -type f \
-              -name settings.gradle.kts -print0)
-
-          fi
-
-          if [ -z "$ANDROID_DIR" ]; then
-            echo "ERROR: Android project was not found."
-            find "$EXTRACT_DIR" -maxdepth 7 -type f | head -150
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: ZIP archive not found: $ZIP_FILE"
+            echo "Files in repository:"
+            ls -lah
             exit 1
           fi
 
-          echo "Android project found: $ANDROID_DIR"
+          unzip -tq "$ZIP_FILE"
 
-          test -f "$ANDROID_DIR/settings.gradle.kts"
-          test -f "$ANDROID_DIR/app/build.gradle.kts"
-          test -f "$ANDROID_DIR/app/src/main/java/cz/mojetopeni/app/MainActivity.kt"
+          mkdir -p "$EXTRACT_DIR"
+          unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
 
-          grep -n "versionName" "$ANDROID_DIR/app/build.gradle.kts"
+          ANDROID_DIR=""
+
+          while IFS= read -r -d '' settings; do
+            candidate="$(dirname "$settings")"
+
+            if [ -f "$candidate/app/build.gradle.kts" ] && \
+               [ -f "$candidate/app/src/main/java/cz/mojetopeni/app/MainActivity.kt" ]; then
+              ANDROID_DIR="$candidate"
+              break
+            fi
+          done < <(find "$EXTRACT_DIR" -type f \
+            -name settings.gradle.kts -print0)
+
+          if [ -z "$ANDROID_DIR" ]; then
+            echo "ERROR: Android project not found in ZIP."
+            find "$EXTRACT_DIR" -type f
+            exit 1
+          fi
+
+          echo "Project found: $ANDROID_DIR"
+
+          grep -n 'versionName' "$ANDROID_DIR/app/build.gradle.kts"
 
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
@@ -142,7 +108,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.25
+          name: Moje-domacnost-APK-v1.5.26
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           
