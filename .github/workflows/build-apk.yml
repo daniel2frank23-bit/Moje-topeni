@@ -18,6 +18,87 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Extract Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking repository..."
+          ls -lah
+
+          EXTRACT_DIR="$RUNNER_TEMP/moje-domacnost"
+          mkdir -p "$EXTRACT_DIR"
+
+          ANDROID_DIR=""
+
+          # Direct Android project
+          if [ -f "moje_topeni_android/settings.gradle.kts" ]; then
+            ANDROID_DIR="$GITHUB_WORKSPACE/moje_topeni_android"
+
+          elif [ -f "settings.gradle.kts" ] && [ -f "app/build.gradle.kts" ]; then
+            ANDROID_DIR="$GITHUB_WORKSPACE"
+
+          else
+            # Find the version 1.5.25 archive
+            ZIP_FILE=""
+
+            for candidate in \
+              "Moje_domacnost_v1_5_25_FINAL.zip" \
+              "Moje_domacnost_v1_5_25_SolarAssistant_oprava_buildfix.zip" \
+              "Moje_domacnost_v1_5_25_SolarAssistant_oprava.zip" \
+              "Moje_domacnost_v1_5_25_SolarAssistant.zip"
+            do
+              if [ -f "$candidate" ]; then
+                ZIP_FILE="$candidate"
+                break
+              fi
+            done
+
+            if [ -z "$ZIP_FILE" ]; then
+              ZIP_FILE=$(find . -maxdepth 1 -type f \
+                -iname '*1_5_25*.zip' | head -n 1 || true)
+            fi
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: Version 1.5.25 ZIP not found!"
+              exit 1
+            fi
+
+            echo "Using archive: $ZIP_FILE"
+
+            unzip -t "$ZIP_FILE"
+            unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
+
+            # Automatically locate Android project
+            while IFS= read -r -d '' settings; do
+              candidate_dir="$(dirname "$settings")"
+
+              if [ -f "$candidate_dir/app/build.gradle.kts" ] && \
+                 [ -f "$candidate_dir/app/src/main/java/cz/mojetopeni/app/MainActivity.kt" ]; then
+                ANDROID_DIR="$candidate_dir"
+                break
+              fi
+            done < <(find "$EXTRACT_DIR" -type f \
+              -name settings.gradle.kts -print0)
+
+          fi
+
+          if [ -z "$ANDROID_DIR" ]; then
+            echo "ERROR: Android project was not found."
+            find "$EXTRACT_DIR" -maxdepth 7 -type f | head -150
+            exit 1
+          fi
+
+          echo "Android project found: $ANDROID_DIR"
+
+          test -f "$ANDROID_DIR/settings.gradle.kts"
+          test -f "$ANDROID_DIR/app/build.gradle.kts"
+          test -f "$ANDROID_DIR/app/src/main/java/cz/mojetopeni/app/MainActivity.kt"
+
+          grep -n "versionName" "$ANDROID_DIR/app/build.gradle.kts"
+
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -29,30 +110,6 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract Android project
-        run: |
-          ZIP_FILE="Moje_domacnost_v1_5_25_SolarAssistant.zip"
-
-          test -f "$ZIP_FILE" || {
-            echo "ZIP archive not found: $ZIP_FILE"
-            ls -lah
-            exit 1
-          }
-
-          mkdir -p "$RUNNER_TEMP/android-project"
-          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/android-project"
-
-          ANDROID_DIR=$(find "$RUNNER_TEMP/android-project" \
-            -type f -name settings.gradle.kts \
-            -printf '%h\n' | head -n 1)
-
-          test -n "$ANDROID_DIR" || {
-            echo "Android project not found inside ZIP"
-            exit 1
-          }
-
-          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
-
       - name: Prepare persistent signing key
         env:
           KEY_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
@@ -60,6 +117,8 @@ jobs:
           KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+
           test -n "$KEY_BASE64"
           test -n "$STORE_PASSWORD"
           test -n "$KEY_ALIAS"
@@ -68,13 +127,17 @@ jobs:
           echo "$KEY_BASE64" | base64 --decode \
             > "$RUNNER_TEMP/moje-topeni-release.jks"
 
+          test -s "$RUNNER_TEMP/moje-topeni-release.jks"
+
           echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-topeni-release.jks" >> "$GITHUB_ENV"
           echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
       - name: Build signed release APK
-        run: gradle -p "$ANDROID_DIR" assembleRelease
+        run: |
+          set -euo pipefail
+          gradle -p "$ANDROID_DIR" assembleRelease --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -82,3 +145,4 @@ jobs:
           name: Moje-domacnost-APK-v1.5.25
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+          
