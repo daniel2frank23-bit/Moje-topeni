@@ -34,30 +34,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          echo "ANDROID_HOME=$ANDROID_HOME"
-
-          if [ ! -d "$ANDROID_HOME" ]; then
-            echo "::error::Android SDK nebylo nalezeno."
-            exit 1
-          fi
-
-          if [ ! -x "$ANDROID_HOME/platform-tools/adb" ]; then
-            echo "::error::Android platform-tools nejsou dostupné."
-            exit 1
-          fi
-
+          test -d "$ANDROID_HOME" || { echo "::error::Android SDK nebylo nalezeno."; exit 1; }
+          test -x "$ANDROID_HOME/platform-tools/adb" || { echo "::error::Android platform-tools nejsou dostupné."; exit 1; }
           echo "Android SDK je dostupné."
 
       - name: Extract Android project
         shell: bash
         run: |
           set -euo pipefail
-
-          ZIP_FILE="Moje_domacnost_v1_5_44_Tuya_ID_FIX.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_45_Tuya_COMM_FIX.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "::error::Chybí ZIP soubor $ZIP_FILE v kořeni repozitáře."
+            echo "::error::Chybí $ZIP_FILE v kořeni repozitáře."
             exit 1
           fi
 
@@ -65,18 +53,13 @@ jobs:
           unzip -o "$ZIP_FILE" -d android-project
 
           SETTINGS_FILE="$(find android-project -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
-
           if [ -z "$SETTINGS_FILE" ]; then
             echo "::error::V ZIPu nebyl nalezen settings.gradle."
             exit 1
           fi
 
           ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
-
-          if [ ! -f "$ANDROID_DIR/app/build.gradle.kts" ]; then
-            echo "::error::Chybí app/build.gradle.kts."
-            exit 1
-          fi
+          test -f "$ANDROID_DIR/app/build.gradle.kts" || { echo "::error::Chybí app/build.gradle.kts."; exit 1; }
 
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
           echo "Nalezen projekt: $ANDROID_DIR"
@@ -99,13 +82,8 @@ jobs:
           done
 
           KEYSTORE_FILE="$RUNNER_TEMP/moje-release-key.jks"
-
           printf '%s' "$MOJE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-
-          if [ ! -s "$KEYSTORE_FILE" ]; then
-            echo "::error::Keystore je prázdný nebo neplatný."
-            exit 1
-          fi
+          test -s "$KEYSTORE_FILE" || { echo "::error::Keystore je prázdný."; exit 1; }
 
           {
             echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE"
@@ -115,33 +93,23 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build signed release APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          gradle --no-daemon -p "$ANDROID_DIR" assembleRelease --stacktrace
+        run: gradle --no-daemon -p "$ANDROID_DIR" assembleRelease --stacktrace
 
       - name: Prepare APK
         shell: bash
         run: |
           set -euo pipefail
-
           APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "::error::Release APK nebylo vytvořeno."
-            exit 1
-          fi
+          test -f "$APK" || { echo "::error::Release APK nebylo vytvořeno."; exit 1; }
 
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.44.apk
-
+          cp "$APK" release/Moje-domacnost-v1.5.45.apk
           ls -lh release/
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.44
-          path: release/Moje-domacnost-v1.5.44.apk
+          name: Moje-domacnost-APK-v1.5.45
+          path: release/Moje-domacnost-v1.5.45.apk
           if-no-files-found: error
           retention-days: 30
