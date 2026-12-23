@@ -1,5 +1,5 @@
 
-name: Build Moje domácnost APK 1.5.33
+name: Build Moje domácnost APK 1.5.34
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ jobs:
 
       - name: Check source ZIP
         run: |
-          ZIP_FILE="Moje_domacnost_v1_5_33.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_34.zip"
           if [ ! -f "$ZIP_FILE" ]; then
             echo "Chybi soubor $ZIP_FILE"
             exit 1
@@ -23,16 +23,16 @@ jobs:
       - name: Extract Android project
         run: |
           mkdir -p android-project
-          unzip -q Moje_domacnost_v1_5_33.zip -d android-project
+          unzip -q Moje_domacnost_v1_5_34.zip -d android-project
 
-          ANDROID_DIR=$(find android-project -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs dirname)
+          ANDROID_DIR=$(find android-project \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1 | xargs dirname)
 
           if [ -z "$ANDROID_DIR" ]; then
             echo "Android projekt nebyl nalezen"
             exit 1
           fi
 
-          echo "ANDROID_DIR=$ANDROID_DIR" >> $GITHUB_ENV
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -64,16 +64,22 @@ jobs:
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD" \
             --stacktrace
 
-      - name: Verify APK
+      - name: Verify APK version
         run: |
           APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
+
+          if command -v apkanalyzer >/dev/null 2>&1; then
+            apkanalyzer manifest version-name "$APK"
+            apkanalyzer manifest version-code "$APK"
+          fi
+
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.33.apk
+          cp "$APK" release/Moje-domacnost-v1.5.34.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.33
-          path: release/Moje-domacnost-v1.5.33.apk
+          name: Moje-domacnost-APK-v1.5.34
+          path: release/Moje-domacnost-v1.5.34.apk
           retention-days: 30
