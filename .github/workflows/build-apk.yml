@@ -1,19 +1,11 @@
-
-name: Build Moje domácnost APK
+name: Build Moje domácnost APK 1.5.44
 
 on:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
       - name: Checkout repository
@@ -25,60 +17,41 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle 8.9
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Check Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [ ! -d "$ANDROID_HOME" ]; then
-            echo "::error::Android SDK nebylo nalezeno."
-            exit 1
-          fi
-
-          if [ ! -d "$ANDROID_HOME/platform-tools" ]; then
-            echo "::error::Android SDK platform-tools nejsou dostupné."
-            exit 1
-          fi
-
-          echo "Android SDK nalezeno: $ANDROID_HOME"
-
       - name: Extract Android project
         shell: bash
         run: |
-          set -euo pipefail
-
+          set -e
           ZIP_FILE="Moje_domacnost_v1_5_44_Tuya_ID_FIX.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "::error::Chybí ZIP soubor $ZIP_FILE v kořeni repozitáře."
+            echo "Chybi soubor $ZIP_FILE v korenove slozce repozitare."
             exit 1
           fi
 
           mkdir -p android-project
           unzip -o "$ZIP_FILE" -d android-project
 
-          SETTINGS_FILE="$(find android-project -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
-
+          SETTINGS_FILE="$(find android-project -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "::error::V ZIPu nebyl nalezen settings.gradle."
+            echo "V ZIPu nebyl nalezen settings.gradle ani settings.gradle.kts."
             exit 1
           fi
 
           ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
-
           if [ ! -f "$ANDROID_DIR/app/build.gradle.kts" ]; then
-            echo "::error::Chybí app/build.gradle.kts."
+            echo "V nalezenem projektu chybi app/build.gradle.kts."
             exit 1
           fi
 
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
-
-          echo "Nalezen projekt: $ANDROID_DIR"
 
       - name: Restore release signing key
         shell: bash
@@ -88,56 +61,31 @@ jobs:
           MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
+          set -e
 
-          for NAME in MOJE_KEYSTORE_BASE64 MOJE_STORE_PASSWORD MOJE_KEY_ALIAS MOJE_KEY_PASSWORD; do
-            if [ -z "${!NAME:-}" ]; then
-              echo "::error::Chybí GitHub Secret: $NAME"
-              exit 1
-            fi
-          done
-
-          KEYSTORE_FILE="$RUNNER_TEMP/moje-release-key.jks"
-
-          printf '%s' "$MOJE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-
-          if [ ! -s "$KEYSTORE_FILE" ]; then
-            echo "::error::Keystore je prázdný nebo neplatný."
+          if [ -z "$MOJE_KEYSTORE_BASE64" ] || [ -z "$MOJE_STORE_PASSWORD" ] || [ -z "$MOJE_KEY_ALIAS" ] || [ -z "$MOJE_KEY_PASSWORD" ]; then
+            echo "Chybi jeden nebo vice GitHub Secrets pro podepisovani APK."
             exit 1
           fi
 
-          {
-            echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE"
-            echo "MOJE_STORE_PASSWORD=$MOJE_STORE_PASSWORD"
-            echo "MOJE_KEY_ALIAS=$MOJE_KEY_ALIAS"
-            echo "MOJE_KEY_PASSWORD=$MOJE_KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
+          echo "$MOJE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-release-key.jks"
 
-      - name: Build signed release APK
+          echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-release-key.jks" >> "$GITHUB_ENV"
+          echo "MOJE_STORE_PASSWORD=$MOJE_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_ALIAS=$MOJE_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_PASSWORD=$MOJE_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        run: gradle -p "$ANDROID_DIR" assembleRelease
+
+      - name: Copy APK to release folder
         shell: bash
         run: |
-          set -euo pipefail
-
-          gradle --no-daemon -p "$ANDROID_DIR" assembleRelease --stacktrace
-
-      - name: Prepare APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "::error::Release APK nebylo vytvořeno."
-            exit 1
-          fi
-
+          set -e
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.44.apk
+          cp "$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk" "release/Moje-domacnost-v1.5.44.apk"
 
-          ls -lh release/
-
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Moje-domacnost-APK-v1.5.44
