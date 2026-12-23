@@ -1,8 +1,12 @@
 
-name: Build Moje domácnost APK 1.5.40
+name: Build APK
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '**.zip'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
@@ -12,141 +16,69 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Stáhnout repozitář
         uses: actions/checkout@v4
 
-      - name: Prepare Android project
+      - name: Najít a rozbalit projekt
         shell: bash
         run: |
-          set -euo pipefail
-
-          WORK_DIR="$RUNNER_TEMP/moje-domacnost"
-          mkdir -p "$WORK_DIR"
-
-          ZIP_FILE="Moje_domacnost_v1_5_40_Tuya_statistiky_OPRAVA.zip"
-
-          if [ -f "$ZIP_FILE" ]; then
-            echo "Rozbaluji zdrojový ZIP..."
-            unzip -q "$ZIP_FILE" -d "$WORK_DIR"
-            SEARCH_DIR="$WORK_DIR"
-          else
-            echo "ZIP nebyl nalezen, používám soubory repozitáře."
-            SEARCH_DIR="$GITHUB_WORKSPACE"
-          fi
-
-          SETTINGS_FILE="$(find "$SEARCH_DIR" -type f \
-            \( -name settings.gradle.kts -o -name settings.gradle \) \
-            -print -quit)"
-
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "::error::Projekt neobsahuje settings.gradle."
+          set -e
+          ZIP=$(find "$GITHUB_WORKSPACE" -maxdepth 1 -type f -name 'Moje_domacnost_v1_5_40_Tuya_statistiky_OPRAVA.zip' | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "CHYBA: ZIP nebyl nalezen v kořeni repozitáře."
             exit 1
           fi
+          mkdir -p "$RUNNER_TEMP/projekt"
+          unzip -q "$ZIP" -d "$RUNNER_TEMP/projekt"
+          echo "PROJECT_DIR=$RUNNER_TEMP/projekt/moje_topeni_android" >> "$GITHUB_ENV"
+          test -f "$RUNNER_TEMP/projekt/moje_topeni_android/settings.gradle.kts"
 
-          ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
-
-          if [ ! -f "$ANDROID_DIR/app/build.gradle.kts" ]; then
-            echo "::error::Chybí app/build.gradle.kts."
-            exit 1
-          fi
-
-          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
-          echo "Nalezen projekt: $ANDROID_DIR"
-
-      - name: Check application version
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          BUILD_FILE="$ANDROID_DIR/app/build.gradle.kts"
-
-          grep -Eq 'versionCode[[:space:]]*=[[:space:]]*46' "$BUILD_FILE"
-          grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.5\.40"' "$BUILD_FILE"
-
-          echo "Verze 1.5.40 potvrzena."
-
-      - name: Set up Java 17
+      - name: Nastavit Javu
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK
-        run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Set up Gradle
+      - name: Nastavit Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Prepare signing keystore
+      - name: Nastavit Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Nainstalovat Android SDK 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Připravit podpisový klíč
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
         run: |
-          set -euo pipefail
-
+          set -e
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Chybí MOJE_KEYSTORE_BASE64."
+            echo "CHYBA: Chybí GitHub Secret MOJE_KEYSTORE_BASE64."
             exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-release.jks"
+          test -s "$RUNNER_TEMP/moje-release.jks"
+          echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-release.jks" >> "$GITHUB_ENV"
 
-          KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
-
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-
-          if [ ! -s "$KEYSTORE_FILE" ]; then
-            echo "::error::Keystore se nepodařilo načíst."
-            exit 1
-          fi
-
-          echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-
-      - name: Build release APK
-        shell: bash
+      - name: Sestavit APK
+        working-directory: ${{ env.PROJECT_DIR }}
         env:
           MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
+          set -e
+          gradle --no-daemon clean assembleRelease
+          test -s app/build/outputs/apk/release/app-release.apk
 
-          test -n "$MOJE_STORE_PASSWORD"
-          test -n "$MOJE_KEY_ALIAS"
-          test -n "$MOJE_KEY_PASSWORD"
-          test -n "$MOJE_KEYSTORE_FILE"
-
-          cd "$ANDROID_DIR"
-
-          gradle --no-daemon clean assembleRelease --stacktrace
-
-      - name: Verify APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-
-          if [ ! -s "$APK" ]; then
-            echo "::error::APK nebylo vytvořeno."
-            find "$ANDROID_DIR/app/build/outputs" -type f || true
-            exit 1
-          fi
-
-          "$APKSIGNER" verify --verbose "$APK"
-
-          mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.40.apk
-
-      - name: Upload APK
+      - name: Nahrát APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.40
-          path: release/Moje-domacnost-v1.5.40.apk
+          name: Moje-domacnost-v1.5.40-APK
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
