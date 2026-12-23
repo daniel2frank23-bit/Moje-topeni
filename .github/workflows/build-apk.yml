@@ -4,9 +4,8 @@ name: Build Moje domácnost APK
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "Moje_domacnost_v1_5_44_Tuya_ID_FIX.zip"
-      - ".github/workflows/build-apk.yml"
+    branches:
+      - main
 
 jobs:
   build:
@@ -30,20 +29,39 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Extract Android project
+      - name: Find and extract Android project
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="Moje_domacnost_v1_5_44_Tuya_ID_FIX.zip"
-          test -f "$ZIP_FILE"
-          mkdir -p "$RUNNER_TEMP/moje-domacnost-src"
-          unzip -q "$ZIP_FILE" -d "$RUNNER_TEMP/moje-domacnost-src"
-          SETTINGS_FILE="$(find "$RUNNER_TEMP/moje-domacnost-src" -type f -name settings.gradle.kts -print -quit)"
-          test -n "$SETTINGS_FILE"
-          ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
-          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
 
-      - name: Prepare release signing
+          ZIP_FILE="Moje_domacnost_v1_5_44_Tuya_ID_FIX.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "::error::V kořeni repozitáře chybí soubor $ZIP_FILE"
+            exit 1
+          fi
+
+          EXTRACT_DIR="$RUNNER_TEMP/moje-domacnost"
+          mkdir -p "$EXTRACT_DIR"
+          unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
+
+          SETTINGS_FILE="$(find "$EXTRACT_DIR" -type f -name settings.gradle.kts -print -quit)"
+          BUILD_FILE="$(find "$EXTRACT_DIR" -type f -path '*/app/build.gradle.kts' -print -quit)"
+
+          if [ -z "$SETTINGS_FILE" ] || [ -z "$BUILD_FILE" ]; then
+            echo "::error::ZIP neobsahuje platný Android projekt"
+            exit 1
+          fi
+
+          ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
+          if [ "$(dirname "$BUILD_FILE")" != "$ANDROID_DIR/app" ]; then
+            echo "::error::Soubory projektu nejsou ve stejné kořenové složce"
+            exit 1
+          fi
+
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+          echo "Nalezen projekt: $ANDROID_DIR"
+
+      - name: Restore release signing key
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
@@ -52,35 +70,30 @@ jobs:
           KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          KEYSTORE="$RUNNER_TEMP/moje-release.keystore"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
-            echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-            echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-            echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
-          else
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE" \
-              -storepass android -keypass android \
-              -alias moje-domacnost \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Moje domacnost, OU=Build, O=Local, L=Prague, S=CZ, C=CZ"
-            echo "MOJE_STORE_PASSWORD=android" >> "$GITHUB_ENV"
-            echo "MOJE_KEY_ALIAS=moje-domacnost" >> "$GITHUB_ENV"
-            echo "MOJE_KEY_PASSWORD=android" >> "$GITHUB_ENV"
-          fi
-          echo "MOJE_KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
 
-      - name: Build release APK
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Chybí GitHub Secrets pro původní release podpis."
+            exit 1
+          fi
+
+          KEYSTORE_FILE="$RUNNER_TEMP/moje-domacnost-release.keystore"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+
+          echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon -p "$ANDROID_DIR" assembleRelease --stacktrace
+          gradle --no-daemon -p "$ANDROID_DIR" assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-v1.5.44-APK
+          name: Moje-domacnost-APK-v1.5.44
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
