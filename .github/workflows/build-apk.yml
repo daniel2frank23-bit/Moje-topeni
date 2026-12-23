@@ -21,7 +21,7 @@ jobs:
       - name: Check ZIP file
         shell: bash
         run: |
-          ZIP_FILE="Moje_domacnost_v1_5_31.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_32.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
             echo "ZIP soubor $ZIP_FILE nebyl nalezen v rootu repozitáře."
@@ -33,7 +33,7 @@ jobs:
       - name: Extract Android project
         shell: bash
         run: |
-          ZIP_FILE="Moje_domacnost_v1_5_31.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_32.zip"
           PROJECT_DIR="$RUNNER_TEMP/moje-domacnost"
 
           mkdir -p "$PROJECT_DIR"
@@ -116,7 +116,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.31
+          name: Moje-domacnost-APK-v1.5.32
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
