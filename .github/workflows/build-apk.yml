@@ -1,7 +1,7 @@
 
 name: Build Moje domácnost APK
 
-'on':
+on:
   workflow_dispatch:
   push:
     branches:
@@ -18,87 +18,105 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project
+      - name: Check ZIP file
         shell: bash
         run: |
-          set -euo pipefail
-
-          ZIP_FILE="Moje_domacnost_v1_5_30.zip"
-          EXTRACT_DIR="$RUNNER_TEMP/moje-domacnost"
+          ZIP_FILE="Moje_domacnost_v1_5_31.zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "ZIP archive not found!"
-            ls -lah
+            echo "ZIP soubor $ZIP_FILE nebyl nalezen v rootu repozitáře."
             exit 1
           fi
 
-          unzip -tq "$ZIP_FILE"
-          mkdir -p "$EXTRACT_DIR"
-          unzip -q "$ZIP_FILE" -d "$EXTRACT_DIR"
+          echo "ZIP soubor nalezen."
 
-          ANDROID_DIR=""
+      - name: Extract Android project
+        shell: bash
+        run: |
+          ZIP_FILE="Moje_domacnost_v1_5_31.zip"
+          PROJECT_DIR="$RUNNER_TEMP/moje-domacnost"
 
-          while IFS= read -r -d '' settings; do
-            candidate="$(dirname "$settings")"
+          mkdir -p "$PROJECT_DIR"
+          unzip -q "$ZIP_FILE" -d "$PROJECT_DIR"
 
-            if [ -f "$candidate/app/build.gradle.kts" ] && \
-               [ -f "$candidate/app/src/main/java/cz/mojetopeni/app/MainActivity.kt" ]; then
-              ANDROID_DIR="$candidate"
-              break
-            fi
-          done < <(find "$EXTRACT_DIR" -type f -name settings.gradle.kts -print0)
+          SETTINGS_FILE="$(find "$PROJECT_DIR" -type f \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
+            -print -quit)"
 
-          if [ -z "$ANDROID_DIR" ]; then
-            echo "Android project not found!"
-            find "$EXTRACT_DIR" -type f
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "Nebyl nalezen settings.gradle."
+            exit 1
+          fi
+
+          ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
+
+          if [ ! -f "$ANDROID_DIR/app/build.gradle.kts" ] && \
+             [ ! -f "$ANDROID_DIR/app/build.gradle" ]; then
+            echo "Nebyl nalezen Android app modul."
             exit 1
           fi
 
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
-          grep 'versionName' "$ANDROID_DIR/app/build.gradle.kts"
 
-      - name: Set up Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Prepare signing key
+      - name: Prepare signing keystore
+        shell: bash
         env:
-          KEY_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
+          MOJE_KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
+          MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
+          MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
+          MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
+          if [ -z "$MOJE_KEYSTORE_BASE64" ]; then
+            echo "Chybí MOJE_KEYSTORE_BASE64."
+            exit 1
+          fi
 
-          test -n "$KEY_BASE64"
-          test -n "$STORE_PASSWORD"
-          test -n "$KEY_ALIAS"
-          test -n "$KEY_PASSWORD"
+          KEYSTORE_FILE="$RUNNER_TEMP/moje-topeni-release.jks"
 
-          echo "$KEY_BASE64" | base64 --decode \
-            > "$RUNNER_TEMP/moje-topeni-release.jks"
+          echo "$MOJE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
 
-          echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-topeni-release.jks" >> "$GITHUB_ENV"
-          echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "MOJE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          if [ ! -s "$KEYSTORE_FILE" ]; then
+            echo "Keystore se nepodařilo vytvořit."
+            exit 1
+          fi
 
-      - name: Build signed release APK
+          echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "MOJE_STORE_PASSWORD=$MOJE_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_ALIAS=$MOJE_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_PASSWORD=$MOJE_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build signed Release APK
+        shell: bash
         run: |
-          set -euo pipefail
           gradle -p "$ANDROID_DIR" assembleRelease --stacktrace
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "Release APK nebylo vytvořeno."
+            exit 1
+          fi
+
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.30
+          name: Moje-domacnost-APK-v1.5.31
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
