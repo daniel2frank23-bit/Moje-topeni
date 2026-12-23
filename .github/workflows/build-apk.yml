@@ -23,7 +23,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          ZIP_FILE="Moje_domacnost_v1_5_29_SolarAssistant.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_30.zip"
           EXTRACT_DIR="$RUNNER_TEMP/moje-domacnost"
 
           if [ ! -f "$ZIP_FILE" ]; then
@@ -98,7 +98,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.29
+          name: Moje-domacnost-APK-v1.5.30
           path: ${{ env.ANDROID_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          
+          retention-days: 30
