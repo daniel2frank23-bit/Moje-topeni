@@ -1,11 +1,14 @@
-name: Build APK - Moje domacnost 1.5.38
+
+name: Build Moje domácnost APK 1.5.38
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "Moje_domacnost_v1_5_38_Tuya_D1_OPRAVA.zip"
-      - ".github/workflows/build-apk.yml"
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -15,50 +18,105 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Check source ZIP
+        shell: bash
+        run: |
+          ZIP_FILE="Moje_domacnost_v1_5_38_Tuya_D1_OPRAVA.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "Chybi soubor $ZIP_FILE v koreni repozitare."
+            exit 1
+          fi
+          echo "ZIP_FILE=$ZIP_FILE" >> "$GITHUB_ENV"
+
+      - name: Extract Android project
+        shell: bash
+        run: |
+          PROJECT_DIR="$RUNNER_TEMP/moje-domacnost-project"
+          mkdir -p "$PROJECT_DIR"
+          unzip -q "$ZIP_FILE" -d "$PROJECT_DIR"
+
+          SETTINGS_FILE="$(find "$PROJECT_DIR" -type f \
+            \( -name settings.gradle.kts -o -name settings.gradle \) \
+            -print -quit)"
+
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "Android projekt nebyl nalezen."
+            exit 1
+          fi
+
+          ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK
-        run: |
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
-
-      - name: Extract application ZIP
-        run: |
-          unzip -q Moje_domacnost_v1_5_38_Tuya_D1_OPRAVA.zip -d project
-          ls -la project/moje_topeni_android
-
-      - name: Setup Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
-      - name: Prepare signing key
+      - name: Check Android SDK
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          test -d "$ANDROID_HOME/platforms/android-35"
+          echo "Android SDK 35 je pripraven."
+
+      - name: Prepare signing keystore
+        shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > release.keystore
-            echo "MOJE_KEYSTORE_FILE=$GITHUB_WORKSPACE/release.keystore" >> $GITHUB_ENV
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Chybi MOJE_KEYSTORE_BASE64."
+            exit 1
           fi
 
-      - name: Build APK
-        working-directory: project/moje_topeni_android
+          KEYSTORE_FILE="$RUNNER_TEMP/moje-topeni-release.jks"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          test -s "$KEYSTORE_FILE"
+          echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
+      - name: Build signed APK 1.5.38
+        shell: bash
         env:
           MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon assembleRelease
+          if [ -z "$MOJE_STORE_PASSWORD" ] || \
+             [ -z "$MOJE_KEY_ALIAS" ] || \
+             [ -z "$MOJE_KEY_PASSWORD" ]; then
+            echo "Chybi podpisove secrets."
+            exit 1
+          fi
+
+          cd "$ANDROID_DIR"
+          gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK and version
+        shell: bash
+        run: |
+          APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
+
+          if [ ! -s "$APK" ]; then
+            echo "APK nebylo vytvoreno."
+            exit 1
+          fi
+
+          grep -q 'versionCode = 44' "$ANDROID_DIR/app/build.gradle.kts"
+          grep -q 'versionName = "1.5.38"' "$ANDROID_DIR/app/build.gradle.kts"
+
+          mkdir -p release
+          cp "$APK" release/Moje-domacnost-v1.5.38.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-v1.5.38-APK
-          path: project/moje_topeni_android/app/build/outputs/apk/release/*.apk
+          name: Moje-domacnost-APK-v1.5.38
+          path: release/Moje-domacnost-v1.5.38.apk
           if-no-files-found: error
           retention-days: 30
