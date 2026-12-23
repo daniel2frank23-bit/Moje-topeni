@@ -1,5 +1,5 @@
 
-name: Build Moje domácnost APK 1.5.38
+name: Build Moje domácnost APK 1.5.39
 
 on:
   workflow_dispatch:
@@ -21,7 +21,7 @@ jobs:
       - name: Check source ZIP
         shell: bash
         run: |
-          ZIP_FILE="Moje_domacnost_v1_5_38_Tuya_D1_OPRAVA.zip"
+          ZIP_FILE="Moje_domacnost_v1_5_39_Tuya_OPRAVA.zip"
           if [ ! -f "$ZIP_FILE" ]; then
             echo "Chybi soubor $ZIP_FILE v koreni repozitare."
             exit 1
@@ -40,12 +40,19 @@ jobs:
             -print -quit)"
 
           if [ -z "$SETTINGS_FILE" ]; then
-            echo "Android projekt nebyl nalezen."
+            echo "V ZIPu nebyl nalezen settings.gradle ani settings.gradle.kts."
             exit 1
           fi
 
           ANDROID_DIR="$(dirname "$SETTINGS_FILE")"
+
+          if [ ! -f "$ANDROID_DIR/app/build.gradle.kts" ] && [ ! -f "$ANDROID_DIR/app/build.gradle" ]; then
+            echo "V projektu nebyl nalezen modul app."
+            exit 1
+          fi
+
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+          echo "Nalezen projekt: $ANDROID_DIR"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -58,44 +65,36 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Check Android SDK
-        shell: bash
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          test -d "$ANDROID_HOME/platforms/android-35"
-          echo "Android SDK 35 je pripraven."
-
       - name: Prepare signing keystore
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "Chybi MOJE_KEYSTORE_BASE64."
+            echo "Chybi GitHub secret MOJE_KEYSTORE_BASE64."
             exit 1
           fi
 
           KEYSTORE_FILE="$RUNNER_TEMP/moje-topeni-release.jks"
           echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
           test -s "$KEYSTORE_FILE"
+
           echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
 
-      - name: Build signed APK 1.5.38
+      - name: Build signed APK 1.5.39
         shell: bash
         env:
           MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          if [ -z "$MOJE_STORE_PASSWORD" ] || \
-             [ -z "$MOJE_KEY_ALIAS" ] || \
-             [ -z "$MOJE_KEY_PASSWORD" ]; then
-            echo "Chybi podpisove secrets."
+          if [ -z "$MOJE_STORE_PASSWORD" ] || [ -z "$MOJE_KEY_ALIAS" ] || [ -z "$MOJE_KEY_PASSWORD" ]; then
+            echo "Chybi nektery podpisovy secret."
             exit 1
           fi
 
           cd "$ANDROID_DIR"
-          gradle assembleRelease --no-daemon --stacktrace
+          gradle assembleRelease --stacktrace
 
       - name: Verify APK and version
         shell: bash
@@ -103,20 +102,27 @@ jobs:
           APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
 
           if [ ! -s "$APK" ]; then
-            echo "APK nebylo vytvoreno."
+            echo "APK nebylo vytvoreno: $APK"
+            find "$ANDROID_DIR/app/build/outputs" -maxdepth 5 -type f 2>/dev/null || true
             exit 1
           fi
 
-          grep -q 'versionCode = 44' "$ANDROID_DIR/app/build.gradle.kts"
-          grep -q 'versionName = "1.5.38"' "$ANDROID_DIR/app/build.gradle.kts"
+          if [ -f "$ANDROID_DIR/app/build.gradle.kts" ]; then
+            grep -q 'versionCode = 45' "$ANDROID_DIR/app/build.gradle.kts"
+            grep -q 'versionName = "1.5.39"' "$ANDROID_DIR/app/build.gradle.kts"
+          else
+            grep -q 'versionCode 45' "$ANDROID_DIR/app/build.gradle"
+            grep -q 'versionName "1.5.39"' "$ANDROID_DIR/app/build.gradle"
+          fi
 
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.38.apk
+          cp "$APK" release/Moje-domacnost-v1.5.39.apk
+          ls -lh release/Moje-domacnost-v1.5.39.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.38
-          path: release/Moje-domacnost-v1.5.38.apk
+          name: Moje-domacnost-APK-v1.5.39
+          path: release/Moje-domacnost-v1.5.39.apk
           if-no-files-found: error
           retention-days: 30
