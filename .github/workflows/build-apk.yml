@@ -1,11 +1,11 @@
 
-name: Build APK
+name: Build Moje domácnost APK 1.5.42
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - '**.zip'
+      - 'Moje_domacnost_v1_5_42_Tuya_ID_FIX.zip'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -22,11 +22,13 @@ jobs:
       - name: Najít a rozbalit projekt
         shell: bash
         run: |
-          set -e
-          ZIP="$GITHUB_WORKSPACE/Moje_domacnost_v1_5_41_Tuya_ID_OPRAVA.zip"
+          set -euo pipefail
+
+          ZIP="$GITHUB_WORKSPACE/Moje_domacnost_v1_5_42_Tuya_ID_FIX.zip"
 
           if [ ! -f "$ZIP" ]; then
             echo "CHYBA: ZIP nebyl nalezen: $ZIP"
+            ls -lah "$GITHUB_WORKSPACE"
             exit 1
           fi
 
@@ -54,72 +56,110 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Android SDK
+      - name: Připravit Android SDK
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
 
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          test -d "$ANDROID_HOME"
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
 
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -x "$SDKMANAGER" ]; then
-            echo "CHYBA: sdkmanager nebyl nalezen."
-            find "$ANDROID_HOME/cmdline-tools" -name sdkmanager
+          if [ ! -d "$SDK" ]; then
+            echo "CHYBA: Android SDK nebylo nalezeno."
             exit 1
           fi
 
-          yes | "$SDKMANAGER" --licenses || true
+          SDKMANAGER="$(find "$SDK/cmdline-tools" \
+            -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
 
-          "$SDKMANAGER" \
+          if [ -z "$SDKMANAGER" ]; then
+            echo "CHYBA: sdkmanager nebyl nalezen."
+            find "$SDK" -name sdkmanager 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "Použitý sdkmanager: $SDKMANAGER"
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$SDK" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$SDK" \
             "platforms;android-35" \
             "build-tools;35.0.0" \
             "platform-tools"
 
-      - name: Podpisový klíč
+      - name: Připravit podpisový klíč
         shell: bash
         env:
           KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
         run: |
-          set -e
+          set -euo pipefail
 
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "CHYBA: Chybí MOJE_KEYSTORE_BASE64."
             exit 1
           fi
 
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-release.jks"
-          test -s "$RUNNER_TEMP/moje-release.jks"
+          KEYSTORE="$RUNNER_TEMP/moje-release.jks"
 
-          echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-release.jks" >> "$GITHUB_ENV"
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
 
-      - name: Build APK
+          if [ ! -s "$KEYSTORE" ]; then
+            echo "CHYBA: Podpisový klíč je prázdný."
+            exit 1
+          fi
+
+          echo "MOJE_KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
+
+      - name: Sestavit APK 1.5.42
         working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
         env:
           MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          set -e
+          set -euo pipefail
+
+          if [ -z "$MOJE_STORE_PASSWORD" ] || \
+             [ -z "$MOJE_KEY_ALIAS" ] || \
+             [ -z "$MOJE_KEY_PASSWORD" ]; then
+            echo "CHYBA: Chybí některý podpisový Secret."
+            exit 1
+          fi
 
           gradle --no-daemon clean assembleRelease
 
-          test -s app/build/outputs/apk/release/app-release.apk
-
-      - name: Ověření APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          set -e
-
           APK="app/build/outputs/apk/release/app-release.apk"
 
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$APK"
+          if [ ! -s "$APK" ]; then
+            echo "CHYBA: APK nebylo vytvořeno."
+            exit 1
+          fi
+
+      - name: Ověřit podpis APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
+          if [ ! -x "$APKSIGNER" ]; then
+            echo "CHYBA: apksigner nebyl nalezen."
+            exit 1
+          fi
+
+          "$APKSIGNER" verify "$APK"
 
       - name: Nahrát APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-v1.5.41-APK
+          name: Moje-domacnost-v1.5.42-APK
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
