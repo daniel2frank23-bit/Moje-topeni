@@ -1,10 +1,6 @@
-
-name: Build Moje domácnost APK 1.5.53
+name: Build Moje domácnost APK 1.5.54
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -15,63 +11,100 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Extract Android project
-        run: |
-          ZIP="Moje_domacnost_v1_5_53_OPRAVA_TUYA_OKRUHU.zip"
-          test -f "$ZIP"
-          mkdir -p android-project
-          unzip -q "$ZIP" -d android-project
-
-          SETTINGS=$(find android-project -type f \( \
-            -name settings.gradle -o \
-            -name settings.gradle.kts \
-          \) -print -quit)
-
-          test -n "$SETTINGS"
-          echo "ANDROID_DIR=$GITHUB_WORKSPACE/$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
-      - name: Prepare signing key
-        env:
-          KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
+      - name: Extract Android project
+        shell: bash
         run: |
-          test -n "$KEYSTORE_BASE64"
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-domacnost.jks"
-          echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-domacnost.jks" >> "$GITHUB_ENV"
+          set -euo pipefail
 
-      - name: Build release APK
-        working-directory: ${{ env.ANDROID_DIR }}
+          ZIP_FILE="Moje_domacnost_v1_5_54_OPRAVA_ODHADU_PRIKLADE_BUILD.zip"
+
+          test -f "$ZIP_FILE"
+
+          mkdir -p android-project
+          unzip -q "$ZIP_FILE" -d android-project
+
+          ANDROID_DIR="android-project/moje_topeni_android"
+
+          test -f "$ANDROID_DIR/settings.gradle.kts"
+          test -f "$ANDROID_DIR/app/build.gradle.kts"
+
+          echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
+
+      - name: Restore release signing key
+        shell: bash
         env:
+          MOJE_KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
           MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon clean assembleRelease
+          set -euo pipefail
+
+          test -n "$MOJE_KEYSTORE_BASE64"
+          test -n "$MOJE_STORE_PASSWORD"
+          test -n "$MOJE_KEY_ALIAS"
+          test -n "$MOJE_KEY_PASSWORD"
+
+          KEYSTORE="$RUNNER_TEMP/moje-release-key.jks"
+
+          echo "$MOJE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+
+          test -s "$KEYSTORE"
+
+          echo "MOJE_KEYSTORE_FILE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "MOJE_STORE_PASSWORD=$MOJE_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_ALIAS=$MOJE_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "MOJE_KEY_PASSWORD=$MOJE_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Verify application version
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          grep -q 'versionCode = 59' "$ANDROID_DIR/app/build.gradle.kts"
+          grep -q 'versionName = "1.5.54"' "$ANDROID_DIR/app/build.gradle.kts"
+
+      - name: Build signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle -p "$ANDROID_DIR" assembleRelease --stacktrace
 
       - name: Verify and copy APK
+        shell: bash
         run: |
+          set -euo pipefail
+
           APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
-          test -f "$APK"
+
+          test -s "$APK"
+
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.53.apk
+          cp "$APK" release/Moje-domacnost-v1.5.54.apk
+
+          ls -lh release/Moje-domacnost-v1.5.54.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.53
-          path: release/Moje-domacnost-v1.5.53.apk
+          name: Moje-domacnost-APK-v1.5.54
+          path: release/Moje-domacnost-v1.5.54.apk
           if-no-files-found: error
           retention-days: 30
