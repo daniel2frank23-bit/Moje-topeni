@@ -1,20 +1,22 @@
-name: Build Moje domácnost APK 1.5.58
+
+name: Build Moje domácnost APK
 
 on:
   push:
-    paths:
-      - 'Moje_domacnost_v1_5_58_OPRAVA_OKRUHU_CLOUD.zip'
-      - '.github/workflows/build-apk.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: moje-domacnost-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build signed Android APK
+    name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -29,31 +31,36 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
           accept-android-sdk-licenses: true
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract and validate Android project
+      - name: Find and extract application ZIP
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
-          ZIP_FILE='Moje_domacnost_v1_5_58_OPRAVA_OKRUHU_CLOUD.zip'
-          if [[ ! -f "$ZIP_FILE" ]]; then
-            echo "ERROR: V kořeni repozitáře chybí $ZIP_FILE."
+          ZIP_NAME='Moje_domacnost_v1_5_58_OPRAVA_OKRUHU_CLOUD.zip'
+          ZIP_PATH="$(find . -type f -name "$ZIP_NAME" -not -path './.git/*' -print -quit)"
+
+          if [[ -z "$ZIP_PATH" ]]; then
+            echo "::error::V repozitáři nebyl nalezen soubor $ZIP_NAME."
+            echo 'Soubory ZIP nalezené v repozitáři:'
+            find . -type f -iname '*.zip' -not -path './.git/*' -print || true
             exit 1
           fi
 
-          mkdir -p android-project
-          unzip -q -o "$ZIP_FILE" -d android-project
+          echo "Použitý ZIP: $ZIP_PATH"
+          mkdir -p "$RUNNER_TEMP/moje-domacnost-source"
+          unzip -q "$ZIP_PATH" -d "$RUNNER_TEMP/moje-domacnost-source"
 
-          SETTINGS_FILE="$(find android-project -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
+          SETTINGS_FILE="$(find "$RUNNER_TEMP/moje-domacnost-source" -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)"
           if [[ -z "$SETTINGS_FILE" ]]; then
-            echo 'ERROR: V ZIPu nebyl nalezen settings.gradle ani settings.gradle.kts.'
+            echo '::error::ZIP neobsahuje settings.gradle ani settings.gradle.kts.'
             exit 1
           fi
 
@@ -61,69 +68,87 @@ jobs:
           APP_GRADLE="$ANDROID_DIR/app/build.gradle.kts"
 
           if [[ ! -f "$APP_GRADLE" ]]; then
-            echo "ERROR: V projektu chybí $APP_GRADLE."
+            echo "::error::V projektu chybí app/build.gradle.kts: $APP_GRADLE"
             exit 1
           fi
 
-          if ! grep -Fq 'versionName = "1.5.58"' "$APP_GRADLE"; then
-            echo 'ERROR: ZIP neobsahuje očekávanou verzi aplikace 1.5.58.'
+          if ! grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.5\.58"' "$APP_GRADLE"; then
+            echo '::error::Projekt nemá očekávanou verzi 1.5.58.'
             exit 1
           fi
 
           echo "ANDROID_DIR=$ANDROID_DIR" >> "$GITHUB_ENV"
-          echo "Android projekt nalezen: $ANDROID_DIR"
+          echo 'Projekt byl nalezen a verze 1.5.58 ověřena.'
 
-      - name: Restore release signing key
+      - name: Prepare release signing key
+        id: signing
         shell: bash
         env:
-          MOJE_KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
-          MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
-          MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
-          MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.MOJE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
-          if [[ -z "$MOJE_KEYSTORE_BASE64" || -z "$MOJE_STORE_PASSWORD" || -z "$MOJE_KEY_ALIAS" || -z "$MOJE_KEY_PASSWORD" ]]; then
-            echo 'ERROR: Chybí GitHub Secrets pro podepisování APK.'
-            echo 'Nastav MOJE_KEYSTORE_BASE64, MOJE_STORE_PASSWORD, MOJE_KEY_ALIAS a MOJE_KEY_PASSWORD.'
-            exit 1
+          if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            KEYSTORE_FILE="$RUNNER_TEMP/moje-domacnost-release.jks"
+            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+
+            if [[ ! -s "$KEYSTORE_FILE" ]]; then
+              echo '::error::Podepisovací klíč je prázdný.'
+              exit 1
+            fi
+
+            keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+
+            {
+              echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE"
+              echo "MOJE_STORE_PASSWORD=$STORE_PASSWORD"
+              echo "MOJE_KEY_ALIAS=$KEY_ALIAS"
+              echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD"
+              echo 'BUILD_TASK=assembleRelease'
+              echo 'APK_VARIANT=release'
+            } >> "$GITHUB_ENV"
+
+            echo 'has_signing=true' >> "$GITHUB_OUTPUT"
+            echo 'Podepisovací klíč je platný.'
+          else
+            echo 'BUILD_TASK=assembleDebug' >> "$GITHUB_ENV"
+            echo 'APK_VARIANT=debug' >> "$GITHUB_ENV"
+            echo 'has_signing=false' >> "$GITHUB_OUTPUT"
+            echo '::warning::Chybí podpisové Secrets. Bude vytvořeno debug APK.'
           fi
 
-          KEYSTORE_FILE="$RUNNER_TEMP/moje-release-key.jks"
-          printf '%s' "$MOJE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
-          test -s "$KEYSTORE_FILE"
-          chmod 600 "$KEYSTORE_FILE"
-
-          echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE" >> "$GITHUB_ENV"
-          echo "MOJE_STORE_PASSWORD=$MOJE_STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "MOJE_KEY_ALIAS=$MOJE_KEY_ALIAS" >> "$GITHUB_ENV"
-          echo "MOJE_KEY_PASSWORD=$MOJE_KEY_PASSWORD" >> "$GITHUB_ENV"
-
-      - name: Build release APK
+      - name: Build APK
         shell: bash
         run: |
-          set -euo pipefail
-          gradle --no-daemon --stacktrace -p "$ANDROID_DIR" assembleRelease
+          set -Eeuo pipefail
+          echo "Spouštím $BUILD_TASK v $ANDROID_DIR"
+          gradle --no-daemon --stacktrace -p "$ANDROID_DIR" "$BUILD_TASK"
 
-      - name: Verify and copy APK
+      - name: Verify and prepare APK
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
 
-          APK_SOURCE="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
+          APK_SOURCE="$ANDROID_DIR/app/build/outputs/apk/$APK_VARIANT/app-$APK_VARIANT.apk"
           if [[ ! -s "$APK_SOURCE" ]]; then
-            echo "ERROR: APK nebylo vytvořeno na očekávané cestě: $APK_SOURCE"
+            echo "::error::APK nebylo vytvořeno: $APK_SOURCE"
+            echo 'Vygenerované APK soubory:'
+            find "$ANDROID_DIR/app/build/outputs" -type f -name '*.apk' -print 2>/dev/null || true
             exit 1
           fi
 
-          mkdir -p release
-          cp "$APK_SOURCE" 'release/Moje-domacnost-v1.5.58.apk'
-          ls -lh 'release/Moje-domacnost-v1.5.58.apk'
+          mkdir -p "$GITHUB_WORKSPACE/release"
+          cp "$APK_SOURCE" "$GITHUB_WORKSPACE/release/Moje-domacnost-v1.5.58-$APK_VARIANT.apk"
+          sha256sum "$GITHUB_WORKSPACE/release/Moje-domacnost-v1.5.58-$APK_VARIANT.apk" | tee "$GITHUB_WORKSPACE/release/SHA256SUMS.txt"
+          ls -lh "$GITHUB_WORKSPACE/release/"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.58
-          path: release/Moje-domacnost-v1.5.58.apk
+          name: Moje-domacnost-v1.5.58-${{ env.APK_VARIANT }}
+          path: release/*
           if-no-files-found: error
           retention-days: 30
