@@ -1,139 +1,96 @@
-name: Moje domácnost – build APK
+name: Build Moje domácnost APK
 
 on:
   push:
   workflow_dispatch:
-    inputs:
-      source_zip:
-        description: 'Název ZIPu v repozitáři (prázdné = automaticky vybrat nejnovější verzi)'
-        required: false
-        type: string
-        default: ''
 
 permissions:
   contents: read
 
 concurrency:
   group: moje-domacnost-apk-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Sestavení Android APK
+    name: Build Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
     steps:
-      - name: Stáhnout repozitář
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Nastavit Javu 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Nastavit Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           accept-android-sdk-licenses: true
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Nastavit Gradle 8.9
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Najít a rozbalit Android projekt
+      - name: Find and extract application ZIP
         id: project
         shell: bash
-        env:
-          REQUESTED_ZIP: ${{ inputs.source_zip }}
         run: |
           set -Eeuo pipefail
 
-          WORK_DIR="$RUNNER_TEMP/moje-domacnost-source"
-          mkdir -p "$WORK_DIR"
+          ZIP_NAME="Moje_domacnost_v1_5_59_OPRAVA_TUYA_ODHAD.zip"
 
-          if [[ -f "settings.gradle.kts" && -f "app/build.gradle.kts" ]]; then
-            PROJECT_DIR="$GITHUB_WORKSPACE"
-            echo "Android projekt je přímo v kořeni repozitáře."
-          else
-            if [[ -n "$REQUESTED_ZIP" ]]; then
-              ZIP_PATH="$(find . -type f -name "$REQUESTED_ZIP" -not -path './.git/*' -print -quit)"
-              if [[ -z "$ZIP_PATH" ]]; then
-                echo "::error::Požadovaný ZIP nebyl nalezen: $REQUESTED_ZIP"
-                exit 1
-              fi
-            else
-              BEST_CODE=-1
-              ZIP_PATH=''
+          ZIP_PATH="$(find . -type f -name "$ZIP_NAME" -not -path './.git/*' -print -quit)"
 
-              while IFS= read -r -d '' candidate; do
-                listing="$WORK_DIR/zip-list.txt"
-                unzip -Z1 "$candidate" > "$listing" || continue
-
-                settings_path="$(grep -E '(^|/)settings\.gradle(\.kts)?$' "$listing" | head -n 1 || true)"
-                [[ -n "$settings_path" ]] || continue
-
-                project_prefix="${settings_path%settings.gradle*}"
-                app_gradle="${project_prefix}app/build.gradle.kts"
-
-                grep -Fxq "$app_gradle" "$listing" || continue
-
-                version_code="$(unzip -p "$candidate" "$app_gradle" | sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' | head -n 1)"
-
-                if [[ "$version_code" =~ ^[0-9]+$ ]] && (( version_code > BEST_CODE )); then
-                  BEST_CODE="$version_code"
-                  ZIP_PATH="$candidate"
-                fi
-              done < <(find . -type f -iname '*.zip' -not -path './.git/*' -print0)
-
-              if [[ -z "$ZIP_PATH" ]]; then
-                echo '::error::V repozitáři není ZIP obsahující platný Android projekt.'
-                echo 'Nalezené ZIP soubory:'
-                find . -type f -iname '*.zip' -not -path './.git/*' -print || true
-                exit 1
-              fi
-            fi
-
-            echo "Použitý zdrojový ZIP: $ZIP_PATH"
-            unzip -q "$ZIP_PATH" -d "$WORK_DIR"
-
-            SETTINGS_FILE="$(find "$WORK_DIR" -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
-
-            if [[ -z "$SETTINGS_FILE" ]]; then
-              echo '::error::Rozbalený ZIP neobsahuje settings.gradle(.kts).'
-              exit 1
-            fi
-
-            PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
-          fi
-
-          if [[ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]]; then
-            echo "::error::Chybí soubor app/build.gradle.kts v $PROJECT_DIR"
+          if [[ -z "$ZIP_PATH" ]]; then
+            echo "::error::ZIP nebyl nalezen: $ZIP_NAME"
+            echo "Dostupné ZIP soubory:"
+            find . -type f -iname '*.zip' -not -path './.git/*' -print || true
             exit 1
           fi
 
-          if [[ ! -f "$PROJECT_DIR/build.gradle.kts" && ! -f "$PROJECT_DIR/build.gradle" ]]; then
-            echo '::error::Chybí kořenový build.gradle nebo build.gradle.kts.'
+          echo "Použitý ZIP: $ZIP_PATH"
+
+          mkdir -p "$RUNNER_TEMP/moje-domacnost"
+          unzip -q "$ZIP_PATH" -d "$RUNNER_TEMP/moje-domacnost"
+
+          SETTINGS_FILE="$(find "$RUNNER_TEMP/moje-domacnost" -type f \( -name settings.gradle.kts -o -name settings.gradle \) -print -quit)"
+
+          if [[ -z "$SETTINGS_FILE" ]]; then
+            echo "::error::V ZIPu chybí settings.gradle.kts nebo settings.gradle."
             exit 1
           fi
 
-          VERSION_NAME="$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*$/\1/p' "$PROJECT_DIR/app/build.gradle.kts" | head -n 1)"
-          VERSION_CODE="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*$/\1/p' "$PROJECT_DIR/app/build.gradle.kts" | head -n 1)"
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          APP_GRADLE="$PROJECT_DIR/app/build.gradle.kts"
 
-          if [[ -z "$VERSION_NAME" || -z "$VERSION_CODE" ]]; then
-            echo '::error::Nepodařilo se načíst versionName/versionCode.'
+          if [[ ! -f "$APP_GRADLE" ]]; then
+            echo "::error::Chybí app/build.gradle.kts."
             exit 1
           fi
 
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "Nalezen projekt verze $VERSION_NAME (versionCode $VERSION_CODE)."
+          if ! grep -Eq 'versionName[[:space:]]*=[[:space:]]*"1\.5\.59"' "$APP_GRADLE"; then
+            echo "::error::Projekt nemá očekávanou verzi 1.5.59."
+            exit 1
+          fi
 
-      - name: Připravit podpisový klíč (pokud je nastaven)
+          if ! grep -Eq 'versionCode[[:space:]]*=[[:space:]]*64' "$APP_GRADLE"; then
+            echo "::error::Projekt nemá očekávaný versionCode 64."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=1.5.59" >> "$GITHUB_ENV"
+
+          echo "Projekt verze 1.5.59 byl nalezen."
+
+      - name: Prepare release signing key
         id: signing
         shell: bash
         env:
@@ -145,12 +102,20 @@ jobs:
           set -Eeuo pipefail
 
           if [[ -n "$KEYSTORE_BASE64" && -n "$STORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+
             KEYSTORE_FILE="$RUNNER_TEMP/moje-domacnost-release.jks"
+
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
 
-            test -s "$KEYSTORE_FILE"
+            if [[ ! -s "$KEYSTORE_FILE" ]]; then
+              echo "::error::Podepisovací klíč je prázdný."
+              exit 1
+            fi
 
-            keytool -list -keystore "$KEYSTORE_FILE" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+            keytool -list \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$STORE_PASSWORD" \
+              -alias "$KEY_ALIAS" >/dev/null
 
             {
               echo "MOJE_KEYSTORE_FILE=$KEYSTORE_FILE"
@@ -159,69 +124,61 @@ jobs:
               echo "MOJE_KEY_PASSWORD=$KEY_PASSWORD"
             } >> "$GITHUB_ENV"
 
-            echo 'available=true' >> "$GITHUB_OUTPUT"
-            echo 'Podpisový klíč je platný; vytvoří se release APK.'
+            echo "BUILD_VARIANT=release" >> "$GITHUB_ENV"
+            echo "BUILD_TASK=assembleRelease" >> "$GITHUB_ENV"
+
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+
           else
-            echo 'available=false' >> "$GITHUB_OUTPUT"
-            echo '::notice::Podpisové Secrets nejsou kompletní; vytvoří se debug APK.'
-          fi
-
-      - name: Sestavit APK
-        id: build
-        shell: bash
-        env:
-          PROJECT_DIR: ${{ steps.project.outputs.dir }}
-          HAS_SIGNING: ${{ steps.signing.outputs.available }}
-        run: |
-          set -Eeuo pipefail
-
-          if [[ "$HAS_SIGNING" == 'true' ]]; then
-            TASK='assembleRelease'
-            VARIANT='release'
-          else
-            TASK='assembleDebug'
-            VARIANT='debug'
-          fi
-
-          echo "Sestavuji $TASK pro projekt $PROJECT_DIR"
-
-          gradle --no-daemon --stacktrace --console=plain -p "$PROJECT_DIR" "$TASK"
-
-          echo "variant=$VARIANT" >> "$GITHUB_OUTPUT"
-
-      - name: Ověřit APK a vytvořit kontrolní součet
-        id: output
-        shell: bash
-        env:
-          PROJECT_DIR: ${{ steps.project.outputs.dir }}
-          VERSION_NAME: ${{ steps.project.outputs.version_name }}
-          VARIANT: ${{ steps.build.outputs.variant }}
-        run: |
-          set -Eeuo pipefail
-
-          APK="$PROJECT_DIR/app/build/outputs/apk/$VARIANT/app-$VARIANT.apk"
-
-          if [[ ! -s "$APK" ]]; then
-            echo "::error::APK nebylo vytvořeno na očekávané cestě: $APK"
-            find "$PROJECT_DIR/app/build/outputs" -type f -name '*.apk' -print 2>/dev/null || true
+            echo "::error::Chybí GitHub Secrets pro podepisování APK."
+            echo "Nastav všechny čtyři Secrets:"
+            echo "MOJE_KEYSTORE_BASE64"
+            echo "MOJE_STORE_PASSWORD"
+            echo "MOJE_KEY_ALIAS"
+            echo "MOJE_KEY_PASSWORD"
             exit 1
           fi
 
-          mkdir -p "$GITHUB_WORKSPACE/release"
+      - name: Build APK
+        shell: bash
+        run: |
+          set -Eeuo pipefail
 
-          OUT="$GITHUB_WORKSPACE/release/Moje-domacnost-v${VERSION_NAME}-${VARIANT}.apk"
+          echo "Sestavuji aplikaci verze $VERSION_NAME"
 
-          cp "$APK" "$OUT"
-          sha256sum "$OUT" > "$GITHUB_WORKSPACE/release/SHA256SUMS.txt"
+          gradle \
+            --no-daemon \
+            --stacktrace \
+            --console=plain \
+            -p "$PROJECT_DIR" \
+            "$BUILD_TASK"
 
-          echo "apk_name=$(basename "$OUT")" >> "$GITHUB_OUTPUT"
-          echo "APK připraveno: $OUT"
-          ls -lh "$OUT"
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -Eeuo pipefail
 
-      - name: Nahrát APK jako artefakt
+          APK_SOURCE="$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk"
+
+          if [[ ! -s "$APK_SOURCE" ]]; then
+            echo "::error::APK nebylo vytvořeno."
+            find "$PROJECT_DIR/app/build/outputs" -type f -print || true
+            exit 1
+          fi
+
+          mkdir -p release
+
+          cp "$APK_SOURCE" "release/Moje-domacnost-v${VERSION_NAME}.apk"
+
+          sha256sum "release/Moje-domacnost-v${VERSION_NAME}.apk" \
+            > release/SHA256SUMS.txt
+
+          ls -lh release/
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-v${{ steps.project.outputs.version_name }}-${{ steps.build.outputs.variant }}
+          name: Moje-domacnost-v1.5.59-APK
           path: release/*
           if-no-files-found: error
           retention-days: 30
