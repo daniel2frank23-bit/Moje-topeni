@@ -1,4 +1,4 @@
-name: Build Moje domácnost APK 1.5.48
+name: Build Moje domácnost APK 1.5.49
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
 
       - name: Extract project
         run: |
-          ZIP="Moje_domacnost_v1_5_48_TUYA_SYNC_FIX.zip"
+          ZIP="Moje_domacnost_v1_5_49_TUYA_LOAD_ORDER_FIX.zip"
           test -f "$ZIP"
           mkdir -p android-project
           unzip -q "$ZIP" -d android-project
@@ -32,13 +32,13 @@ jobs:
           test -n "$SETTINGS"
           echo "ANDROID_DIR=$GITHUB_WORKSPACE/$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
-      - name: Java 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Gradle 8.9
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -51,7 +51,7 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/moje-domacnost.jks"
           echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-domacnost.jks" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build release APK
         working-directory: ${{ env.ANDROID_DIR }}
         env:
           MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
@@ -65,12 +65,12 @@ jobs:
           APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.48.apk
+          cp "$APK" release/Moje-domacnost-v1.5.49.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.48
-          path: release/Moje-domacnost-v1.5.48.apk
+          name: Moje-domacnost-APK-v1.5.49
+          path: release/Moje-domacnost-v1.5.49.apk
           if-no-files-found: error
           retention-days: 30
