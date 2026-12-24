@@ -1,4 +1,4 @@
-name: Build Moje domácnost APK 1.5.50
+name: Build Moje domácnost APK 1.5.51
 
 on:
   push:
@@ -19,12 +19,8 @@ jobs:
 
       - name: Extract Android project
         run: |
-          ZIP="Moje_domacnost_v1_5_50_TUYA_LIVE_STATUS_FIX.zip"
-          test -f "$ZIP" || {
-            echo "CHYBA: ZIP nebyl nalezen: $ZIP"
-            exit 1
-          }
-
+          ZIP="Moje_domacnost_v1_5_51_TUYA_DIRECT_ID_FIX.zip"
+          test -f "$ZIP"
           mkdir -p android-project
           unzip -q "$ZIP" -d android-project
 
@@ -33,13 +29,8 @@ jobs:
             -name settings.gradle.kts \
           \) -print -quit)
 
-          test -n "$SETTINGS" || {
-            echo "CHYBA: Gradle projekt nebyl nalezen."
-            exit 1
-          }
-
-          ANDROID_DIR="$(dirname "$SETTINGS")"
-          echo "ANDROID_DIR=$GITHUB_WORKSPACE/$ANDROID_DIR" >> "$GITHUB_ENV"
+          test -n "$SETTINGS"
+          echo "ANDROID_DIR=$GITHUB_WORKSPACE/$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -69,21 +60,17 @@ jobs:
         run: |
           gradle --no-daemon clean assembleRelease
 
-      - name: Copy APK
+      - name: Verify and copy APK
         run: |
           APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
-          test -f "$APK" || {
-            echo "CHYBA: APK nebylo vytvořeno."
-            exit 1
-          }
-
+          test -f "$APK"
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.50.apk
+          cp "$APK" release/Moje-domacnost-v1.5.51.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.50
-          path: release/Moje-domacnost-v1.5.50.apk
+          name: Moje-domacnost-APK-v1.5.51
+          path: release/Moje-domacnost-v1.5.51.apk
           if-no-files-found: error
           retention-days: 30
