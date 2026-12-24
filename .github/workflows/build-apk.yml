@@ -1,4 +1,4 @@
-name: Build Moje domácnost APK
+name: Build Moje domácnost APK 1.5.46
 
 on:
   workflow_dispatch:
@@ -14,11 +14,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Check and extract source ZIP
+        run: |
+          ZIP="Moje_domacnost_v1_5_46_Tuya_PAIR_FIX.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "CHYBA: ZIP soubor nebyl nalezen: $ZIP"
+            exit 1
+          fi
+
+          mkdir -p android-project
+          unzip -q "$ZIP" -d android-project
+
+          SETTINGS=$(find android-project -type f \( \
+            -name "settings.gradle" -o \
+            -name "settings.gradle.kts" \
+          \) -print -quit)
+
+          if [ -z "$SETTINGS" ]; then
+            echo "CHYBA: Nebyl nalezen settings.gradle"
+            exit 1
+          fi
+
+          ANDROID_DIR=$(dirname "$SETTINGS")
+          echo "ANDROID_DIR=$GITHUB_WORKSPACE/$ANDROID_DIR" >> "$GITHUB_ENV"
+
+          echo "Projekt nalezen: $ANDROID_DIR"
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare signing key
         env:
@@ -28,18 +58,25 @@ jobs:
           echo "MOJE_KEYSTORE_FILE=$RUNNER_TEMP/moje-domacnost.jks" >> "$GITHUB_ENV"
 
       - name: Build release APK
+        working-directory: ${{ env.ANDROID_DIR }}
         env:
           MOJE_STORE_PASSWORD: ${{ secrets.MOJE_STORE_PASSWORD }}
           MOJE_KEY_ALIAS: ${{ secrets.MOJE_KEY_ALIAS }}
           MOJE_KEY_PASSWORD: ${{ secrets.MOJE_KEY_PASSWORD }}
         run: |
-          chmod +x ./gradlew
-          ./gradlew --no-daemon clean assembleRelease
+          gradle --no-daemon clean assembleRelease
 
-      - name: Copy APK
+      - name: Verify and copy APK
         run: |
+          APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "CHYBA: APK nebylo vytvořeno."
+            exit 1
+          fi
+
           mkdir -p release
-          cp app/build/outputs/apk/release/app-release.apk release/Moje-domacnost-v1.5.46.apk
+          cp "$APK" release/Moje-domacnost-v1.5.46.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -47,4 +84,4 @@ jobs:
           name: Moje-domacnost-APK-v1.5.46
           path: release/Moje-domacnost-v1.5.46.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
