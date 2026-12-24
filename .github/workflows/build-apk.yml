@@ -1,6 +1,9 @@
 name: Build Moje domácnost APK 1.5.46
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
