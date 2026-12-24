@@ -1,4 +1,5 @@
-name: Build Moje domácnost APK 1.5.51
+
+name: Build Moje domácnost APK 1.5.53
 
 on:
   push:
@@ -19,7 +20,7 @@ jobs:
 
       - name: Extract Android project
         run: |
-          ZIP="Moje_domacnost_v1_5_51_TUYA_DIRECT_ID_FIX.zip"
+          ZIP="Moje_domacnost_v1_5_53_OPRAVA_TUYA_OKRUHU.zip"
           test -f "$ZIP"
           mkdir -p android-project
           unzip -q "$ZIP" -d android-project
@@ -65,12 +66,12 @@ jobs:
           APK="$ANDROID_DIR/app/build/outputs/apk/release/app-release.apk"
           test -f "$APK"
           mkdir -p release
-          cp "$APK" release/Moje-domacnost-v1.5.51.apk
+          cp "$APK" release/Moje-domacnost-v1.5.53.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Moje-domacnost-APK-v1.5.51
-          path: release/Moje-domacnost-v1.5.51.apk
+          name: Moje-domacnost-APK-v1.5.53
+          path: release/Moje-domacnost-v1.5.53.apk
           if-no-files-found: error
           retention-days: 30
